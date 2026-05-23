@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Retro Car Evader - Mobile Edition</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            background: #222;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            color: white;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            height: 70vh; /* Reduced height to make room for mobile controls */
+            background: #333;
+            border: 4px solid #fff;
+            overflow: hidden;
+        }
+        /* Road lines animation */
+        .roadLine {
+            position: absolute;
+            width: 10px;
+            height: 80px;
+            background: #fff;
+            left: 50%;
+            transform: translateX(-50%);
+            animation: moveLines 1s linear infinite;
+        }
+        @keyframes moveLines {
+            0% { top: -100px; }
+            100% { top: 100%; }
+        }
+        /* Player Car */
+        #player {
+            position: absolute;
+            bottom: 20px;
+            left: 175px;
+            width: 50px;
+            height: 80px;
+            background: #0077ff;
+            border-radius: 8px;
+            border: 2px solid #fff;
+            box-shadow: 0 0 10px #0077ff;
+        }
+        /* Wheels */
+        .wheel {
+            position: absolute;
+            width: 8px;
+            height: 15px;
+            background: #111;
+        }
+        .top-left { top: 10px; left: -6px; }
+        .top-right { top: 10px; right: -6px; }
+        .bot-left { bottom: 10px; left: -6px; }
+        .bot-right { bottom: 10px; right: -6px; }
+
+        /* Enemy Cars */
+        .enemy {
+            position: absolute;
+            width: 50px;
+            height: 80px;
+            background: #ff3333;
+            border-radius: 8px;
+            border: 2px solid #fff;
+            box-shadow: 0 0 10px #ff3333;
+        }
+        /* UI Elements */
+        #scoreBoard {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 20px;
+            font-weight: bold;
+            z-index: 10;
+            background: rgba(0,0,0,0.5);
+            padding: 5px 10px;
+            border-radius: 5px;
+        }
+        #screen {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 20;
+            padding: 20px;
+        }
+        h1 { color: #ff3333; margin-bottom: 20px; }
+        button {
+            padding: 12px 24px;
+            font-size: 18px;
+            font-family: inherit;
+            cursor: pointer;
+            background: #0077ff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            margin-top: 20px;
+        }
+        
+        /* Mobile Input Touch Buttons */
+        #controls {
+            display: flex;
+            width: 100%;
+            max-width: 400px;
+            height: 15vh;
+            margin-top: 10px;
+            gap: 10px;
+        }
+        .touchBtn {
+            flex: 1;
+            background: #444;
+            border: 2px solid #fff;
+            border-radius: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 32px;
+            font-weight: bold;
+            color: white;
+            touch-action: manipulation; /* Prevents double-tap zoom delay */
+        }
+        .touchBtn:active {
+            background: #666;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="gameContainer">
+        <div id="scoreBoard">Score: 0</div>
+        
+        <div id="screen">
+            <h1 id="screenTitle">CAR EVADER</h1>
+            <p id="screenText">Use Keys or the On-Screen buttons to steer.</p>
+            <button id="startBtn">START GAME</button>
+        </div>
+
+        <div class="roadLine" style="animation-delay: 0s;"></div>
+        <div class="roadLine" style="animation-delay: 0.25s;"></div>
+        <div class="roadLine" style="animation-delay: 0.5s;"></div>
+        <div class="roadLine" style="animation-delay: 0.75s;"></div>
+
+        <div id="player">
+            <div class="wheel top-left"></div>
+            <div class="wheel top-right"></div>
+            <div class="wheel bot-left"></div>
+            <div class="wheel bot-right"></div>
+        </div>
+    </div>
+
+    <!-- Mobile Button Tray -->
+    <div id="controls">
+        <div class="touchBtn" id="leftBtn">◀</div>
+        <div class="touchBtn" id="rightBtn">▶</div>
+    </div>
+
+    <script>
+        const player = document.getElementById('player');
+        const gameContainer = document.getElementById('gameContainer');
+        const scoreBoard = document.getElementById('scoreBoard');
+        const screen = document.getElementById('screen');
+        const screenTitle = document.getElementById('screenTitle');
+        const screenText = document.getElementById('screenText');
+        const startBtn = document.getElementById('startBtn');
+        const leftBtn = document.getElementById('leftBtn');
+        const rightBtn = document.getElementById('rightBtn');
+
+        let containerWidth = gameContainer.clientWidth;
+        let containerHeight = gameContainer.clientHeight;
+        let playerX = (containerWidth / 2) - 25; 
+        
+        const carWidth = 50;
+        const carHeight = 80;
+        let gameActive = false;
+        let score = 0;
+        let enemies = [];
+        let gameSpeed = 5;
+        let enemySpawnTimer;
+        let gameLoopId;
+
+        // Unified control state
+        const input = { left: false, right: false };
+
+        // Keyboard Event Listeners
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') input.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd') input.right = true;
+        });
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') input.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd') input.right = false;
+        });
+
+        // Touch Event Listeners for Mobile
+        leftBtn.addEventListener('touchstart', (e) => { e.preventDefault(); input.left = true; });
+        leftBtn.addEventListener('touchend', () => input.left = false);
+        rightBtn.addEventListener('touchstart', (e) => { e.preventDefault(); input.right = true; });
+        rightBtn.addEventListener('touchend', () => input.right = false);
+
+        // Click fallbacks for testing mobile on PC
+        leftBtn.addEventListener('mousedown', () => input.left = true);
+        leftBtn.addEventListener('mouseup', () => input.left = false);
+        rightBtn.addEventListener('mousedown', () => input.right = true);
+        rightBtn.addEventListener('mouseup', () => input.right = false);
+
+        startBtn.addEventListener('click', startGame);
+
+        // Recalculate sizes on screen flip/resize
+        window.addEventListener('resize', () => {
+            containerWidth = gameContainer.clientWidth;
+            containerHeight = gameContainer.clientHeight;
+        });
+
+        function startGame() {
+            gameActive = true;
+            score = 0;
+            gameSpeed = 5;
+            playerX = (containerWidth / 2) - (carWidth / 2);
+            player.style.left = playerX + 'px';
+            scoreBoard.innerText = "Score: " + score;
+            screen.style.display = 'none';
+            
+            enemies.forEach(enemy => enemy.element.remove());
+            enemies = [];
+
+            clearInterval(enemySpawnTimer);
+            enemySpawnTimer = setInterval(spawnEnemy, 1200);
+            gameLoop();
+        }
+
+        function spawnEnemy() {
+            if (!gameActive) return;
+            
+            const enemyElem = document.createElement('div');
+            enemyElem.classList.add('enemy');
+            
+            const randomX = Math.floor(Math.random() * (containerWidth - carWidth));
+            enemyElem.style.left = randomX + 'px';
+            enemyElem.style.top = '-100px';
+            
+            const wheels = ['top-left', 'top-right', 'bot-left', 'bot-right'];
+            wheels.forEach(w => {
+                const wheel = document.createElement('div');
+                wheel.classList.add('wheel', w);
+                enemyElem.appendChild(wheel);
+            });
+
+            gameContainer.appendChild(enemyElem);
+            enemies.push({ element: enemyElem, x: randomX, y: -100 });
+        }
+
+        function gameLoop() {
+            if (!gameActive) return;
+
+            // Handle Movement
+            if (input.left && playerX > 0) {
+                playerX -= 6;
+            }
+            if (input.right && playerX < (containerWidth - carWidth)) {
+                playerX += 6;
+            }
+            player.style.left = playerX + 'px';
+
+            // Enemy Logic
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let enemy = enemies[i];
+                enemy.y += gameSpeed;
+                enemy.element.style.top = enemy.y + 'px';
+
+                // Check collision dynamically based on calculated element positioning
+                const playerY = containerHeight - carHeight - 20; 
+                if (checkCollision(playerX, playerY, enemy.x, enemy.y)) {
+                    gameOver();
+                    return;
+                }
+
+                if (enemy.y > containerHeight) {
+                    enemy.element.remove();
+                    enemies.splice(i, 1);
+                    score += 10;
+                    scoreBoard.innerText = "Score: " + score;
+                    
+                    if (score % 50 === 0) {
+                        gameSpeed += 0.5;
+                    }
+                }
+            }
+
+            gameLoopId = requestAnimationFrame(gameLoop);
+        }
+
+        function checkCollision(pX, pY, eX, eY) {
+            return (
+                pX < eX + carWidth &&
+                pX + carWidth > eX &&
+                pY < eY + carHeight &&
+                pY + carHeight > eY
+            );
+        }
+
+        function gameOver() {
+            gameActive = false;
+            cancelAnimationFrame(gameLoopId);
+            clearInterval(enemySpawnTimer);
+            
+            screenTitle.innerText = "GAME OVER";
+            screenText.innerHTML = `You crashed!<br><br>Final Score: <strong>${score}</strong>`;
+            startBtn.innerText = "PLAY AGAIN";
+            screen.style.display = 'flex';
+        }
+    </script>
+</body>
+</html>
